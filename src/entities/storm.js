@@ -1,4 +1,5 @@
 import { GAME_CONFIG } from '../config.js';
+import { circlesOverlap } from '../core/physics.js';
 
 /**
  * Declination storm obstacle rendering swirling magnetic vortex clouds,
@@ -34,6 +35,7 @@ export class StormEntity {
     this.swirlAngle = phase;
     this.lightningTimer = 0.5 + (id % 3) * 0.4;
     this.lightningFlash = 0;
+    this.hitCooldown = 0;
   }
 
   reset() {
@@ -41,6 +43,65 @@ export class StormEntity {
     this.y = this.originY;
     this.swirlAngle = this.phase;
     this.lightningFlash = 0;
+    this.hitCooldown = 0;
+  }
+
+  update(dt, time = 0) {
+    if (!this.active) return;
+    this.swirlAngle += dt * (1.2 + this.patrolSpeed * 0.45);
+
+    if (this.hitCooldown > 0) {
+      this.hitCooldown = Math.max(0, this.hitCooldown - dt);
+    }
+
+    // Periodic lightning discharge
+    this.lightningTimer -= dt;
+    if (this.lightningTimer <= 0) {
+      this.lightningFlash = 0.35;
+      this.lightningTimer = 1.4 + Math.random() * 1.6;
+    }
+    if (this.lightningFlash > 0) {
+      this.lightningFlash = Math.max(0, this.lightningFlash - dt);
+    }
+
+    // Dynamic shifting motion
+    if (this.patrolAmplitude > 0) {
+      const offset = Math.sin(time * this.patrolSpeed + this.phase) * this.patrolAmplitude;
+      if (this.patrolAxis === 'x') {
+        this.x = this.originX + offset;
+      } else if (this.patrolAxis === 'xy') {
+        this.x = this.originX + Math.cos(time * this.patrolSpeed + this.phase) * this.patrolAmplitude;
+        this.y = this.originY + Math.sin(time * this.patrolSpeed * 1.15 + this.phase) * (this.patrolAmplitude * 0.65);
+      } else {
+        this.y = this.originY + offset;
+      }
+    }
+
+    if (this.vx !== 0 || this.vy !== 0) {
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      const b = GAME_CONFIG.chartBounds;
+      if (this.x - this.radius < b.left || this.x + this.radius > b.right) {
+        this.vx *= -1;
+        this.x = Math.max(b.left + this.radius, Math.min(b.right - this.radius, this.x));
+      }
+      if (this.y - this.radius < b.top || this.y + this.radius > b.bottom) {
+        this.vy *= -1;
+        this.y = Math.max(b.top + this.radius, Math.min(b.bottom - this.radius, this.y));
+      }
+    }
+  }
+
+  intersectsRig(rig) {
+    if (!this.active || !rig) return false;
+    return circlesOverlap(
+      this.x,
+      this.y,
+      this.radius * 0.78,
+      rig.compass.x,
+      rig.compass.y,
+      rig.compass.radius * 0.78
+    );
   }
 
   render(ctx, time = 0) {
