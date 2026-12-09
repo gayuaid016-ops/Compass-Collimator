@@ -1,4 +1,6 @@
 import { GAME_CONFIG } from './config.js';
+import { GAME_STATES, GameStateManager } from './core/gameState.js';
+import { MenuUI } from './ui/menu.js';
 
 /**
  * Core Canvas rendering engine and frame loop controller for G0956: Compass Collimator.
@@ -15,8 +17,41 @@ export class CompassCollimatorGame {
     this.rafId = null;
     this.isRunning = false;
 
+    this.state = new GameStateManager(GAME_STATES.MAIN_MENU);
+    this.overlayEl = document.getElementById('overlay-layer');
+    this.menuUI = this.overlayEl
+      ? new MenuUI(this.overlayEl, {
+          onStartLevel: (levelNum) => this.startLevel(levelNum),
+          onOpenLevelSelect: () => this.state.transition(GAME_STATES.LEVEL_SELECT),
+          onOpenInstructions: () => this.state.transition(GAME_STATES.INSTRUCTIONS),
+          onBackToMenu: () => this.state.transition(GAME_STATES.MAIN_MENU),
+        })
+      : null;
+
+    this.state.onChange((next) => this.handleStateChange(next));
+
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    this.handleStateChange(this.state.current);
+  }
+
+  handleStateChange(nextState) {
+    if (!this.menuUI) return;
+    if (nextState === GAME_STATES.MAIN_MENU) {
+      this.menuUI.showMainMenu();
+    } else if (nextState === GAME_STATES.INSTRUCTIONS) {
+      this.menuUI.showInstructions();
+    } else if (nextState === GAME_STATES.LEVEL_SELECT) {
+      this.menuUI.showLevelSelect();
+    } else if (nextState === GAME_STATES.LEVEL_1_PLAYING || nextState === GAME_STATES.LEVEL_2_PLAYING) {
+      this.menuUI.hide();
+    }
+  }
+
+  startLevel(levelNumber) {
+    const targetState =
+      levelNumber === 2 ? GAME_STATES.LEVEL_2_PLAYING : GAME_STATES.LEVEL_1_PLAYING;
+    this.state.transition(targetState);
   }
 
   resize() {
