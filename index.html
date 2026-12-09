@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G0956 – Compass Collimator</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2306162b' stroke='%23e8b94c' stroke-width='3'/%3E%3Cpolygon points='32,8 39,32 32,26 25,32' fill='%2338f3ff'/%3E%3Cpolygon points='32,56 39,32 32,38 25,32' fill='%23e8b94c'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23ffffff'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="/src/styles/main.css" />
+</head>
+<body>
+  <div id="app">
+    <main id="game-shell">
+      <div id="canvas-stage">
+        <canvas id="game-canvas" aria-label="Compass Collimator Sea Chart"></canvas>
+
+        <!-- In-game HUD Layer -->
+        <header id="hud-top" class="hud-panel hidden" aria-live="polite">
+          <div class="hud-group hud-level">
+            <span class="hud-tag" id="hud-game-id">G0956</span>
+            <div>
+              <div class="hud-label">CHART SECTOR</div>
+              <div class="hud-value" id="hud-level-name">Level 1</div>
+            </div>
+          </div>
+
+          <div class="hud-group hud-batteries">
+            <div class="battery-widget" id="battery-a-widget">
+              <div class="battery-header">
+                <span class="battery-name">BATTERY A · AZIMUTH</span>
+                <span class="battery-pct" id="battery-a-pct">100%</span>
+              </div>
+              <div class="battery-track">
+                <div class="battery-fill battery-fill-a" id="battery-a-bar"></div>
+              </div>
+            </div>
+
+            <div class="battery-widget" id="battery-b-widget">
+              <div class="battery-header">
+                <span class="battery-name">BATTERY B · DASH</span>
+                <span class="battery-pct" id="battery-b-pct">100%</span>
+              </div>
+              <div class="battery-track">
+                <div class="battery-fill battery-fill-b" id="battery-b-bar"></div>
+              </div>
+            </div>
+
+            <div class="dash-widget" id="dash-widget">
+              <div class="battery-header">
+                <span class="battery-name">DASH [SHIFT]</span>
+                <span class="battery-pct" id="dash-status-text">READY</span>
+              </div>
+              <div class="battery-track">
+                <div class="dash-fill" id="dash-cooldown-bar"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-group hud-telemetry">
+            <div class="tele-item">
+              <span class="hud-label">APERTURES</span>
+              <span class="hud-value cyan" id="hud-apertures">0 / 2</span>
+            </div>
+            <div class="tele-item">
+              <span class="hud-label">SCORE</span>
+              <span class="hud-value gold" id="hud-score">0</span>
+            </div>
+            <div class="tele-item">
+              <span class="hud-label">TIMER</span>
+              <span class="hud-value" id="hud-timer">00:00</span>
+            </div>
+            <div class="hud-actions">
+              <button id="btn-audio-toggle" class="hud-icon-btn" type="button" title="Toggle Sound">🔊</button>
+              <button id="btn-pause" class="hud-icon-btn" type="button" title="Pause (Space)">⏸</button>
+              <button id="btn-restart-hud" class="hud-icon-btn" type="button" title="Restart (R)">↻</button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Bottom Optical Readout & Guided Hint Strip -->
+        <footer id="hud-bottom" class="hud-panel hidden">
+          <div class="optic-readouts">
+            <span class="readout-pill">NODE <strong id="hud-node-id">#1</strong></span>
+            <span class="readout-pill">AZIMUTH <strong id="hud-azimuth">0.0°</strong></span>
+            <span class="readout-pill">COLLIMATOR <strong id="hud-collimator">0.0°</strong></span>
+            <span class="readout-pill">BEAM WIDTH <strong id="hud-beam-width">24.0°</strong></span>
+            <span class="readout-pill status-pill" id="hud-ray-status">DIVERGING</span>
+          </div>
+          <div class="guidance-banner" id="hud-guidance">
+            Rotate needle [A/D], align collimator [←/→], narrow beam [W/S].
+          </div>
+        </footer>
+
+        <!-- Warning Banner -->
+        <div id="hud-warning" class="warning-banner hidden" role="alert"></div>
+
+        <!-- Screen Overlay Container (Menus, Pause, Victory, Game Over) -->
+        <section id="overlay-layer" class="overlay-layer" aria-label="Game Menus"></section>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
