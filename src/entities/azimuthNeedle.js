@@ -6,8 +6,45 @@ import { GAME_CONFIG } from '../config.js';
 export class AzimuthNeedle {
   constructor(initialAngleDeg = 0) {
     this.angleDeg = ((initialAngleDeg % 360) + 360) % 360;
+    this.targetAngleDeg = this.angleDeg;
     this.angularVelocity = 0;
     this.pulsePhase = 0;
+  }
+
+  normalizeDeg(deg) {
+    return ((deg % 360) + 360) % 360;
+  }
+
+  rotateBy(deltaDeg) {
+    this.angleDeg = this.normalizeDeg(this.angleDeg + deltaDeg);
+    this.targetAngleDeg = this.angleDeg;
+  }
+
+  setTargetAngle(deg) {
+    this.targetAngleDeg = this.normalizeDeg(deg);
+  }
+
+  update(dt, direction = 0, speedDegPerSec = GAME_CONFIG.rig.needleRotateSpeed) {
+    if (direction !== 0) {
+      const targetVel = direction * speedDegPerSec;
+      this.angularVelocity += (targetVel - this.angularVelocity) * Math.min(1, dt * 16);
+      this.angleDeg = this.normalizeDeg(this.angleDeg + this.angularVelocity * dt);
+      this.targetAngleDeg = this.angleDeg;
+    } else {
+      this.angularVelocity *= Math.max(0, 1 - dt * 14);
+      if (Math.abs(this.angularVelocity) > 0.2) {
+        this.angleDeg = this.normalizeDeg(this.angleDeg + this.angularVelocity * dt);
+        this.targetAngleDeg = this.angleDeg;
+      } else {
+        this.angularVelocity = 0;
+      }
+    }
+    this.pulsePhase += dt * 2;
+  }
+
+  getDirectionVector() {
+    const rad = this.getAngleRad();
+    return { x: Math.cos(rad), y: Math.sin(rad) };
   }
 
   getAngleRad() {

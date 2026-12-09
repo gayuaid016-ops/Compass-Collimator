@@ -24,6 +24,25 @@ export class CompassEntity {
     this.needle.angleDeg = ((val % 360) + 360) % 360;
   }
 
+  rotate(direction, dt, speed = GAME_CONFIG.rig.needleRotateSpeed) {
+    this.needle.update(dt, direction, speed);
+  }
+
+  pointToward(px, py) {
+    const dx = px - this.x;
+    const dy = py - this.y;
+    if (dx === 0 && dy === 0) return this.angleDeg;
+    const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+    this.angleDeg = deg;
+    return this.angleDeg;
+  }
+
+  update(dt) {
+    if (this.damageFlash > 0) {
+      this.damageFlash = Math.max(0, this.damageFlash - dt);
+    }
+  }
+
   render(ctx, time = 0) {
     const { x, y, radius } = this;
     const { colors } = GAME_CONFIG;
