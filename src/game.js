@@ -13,6 +13,7 @@ import { AudioSystem } from './systems/audio.js';
 import { ChartRenderer } from './ui/chartRenderer.js';
 import { HudUI } from './ui/hud.js';
 import { MenuUI } from './ui/menu.js';
+import { ScreensUI } from './ui/screens.js';
 
 /**
  * Main game controller orchestrating rendering, physics, input, dual-battery
@@ -77,6 +78,39 @@ export class CompassCollimatorGame {
         })
       : null;
 
+    this.screensUI = this.overlayEl
+      ? new ScreensUI(this.overlayEl, {
+          onResume: () => {
+            this.audio.playClick();
+            this.togglePause();
+          },
+          onRestart: () => {
+            this.audio.playClick();
+            this.restartCurrentLevel();
+          },
+          onMainMenu: () => {
+            this.audio.playClick();
+            this.returnToMainMenu();
+          },
+          onNextLevel: () => {
+            this.audio.playClick();
+            this.startLevel(2);
+          },
+          onReplayLevel: (lvl) => {
+            this.audio.playClick();
+            this.startLevel(lvl);
+          },
+          onFinalVictory: () => {
+            this.audio.playClick();
+            this.state.transition(GAME_STATES.FINAL_VICTORY);
+          },
+          onLevelSelect: () => {
+            this.audio.playClick();
+            this.state.transition(GAME_STATES.LEVEL_SELECT);
+          },
+        })
+      : null;
+
     this.input = new InputController(this.canvas, {
       getRigs: () => this.activeLevel?.rigs || [],
       onSelectRig: (rigId) => this.selectRig(rigId),
@@ -127,37 +161,16 @@ export class CompassCollimatorGame {
       this.menuUI?.hide();
       this.hud.show();
     } else if (nextState === GAME_STATES.LEVEL_1_PAUSED || nextState === GAME_STATES.LEVEL_2_PAUSED) {
-      this.showPauseOverlay();
+      this.screensUI?.showPause(this.state.getActiveLevelNumber());
+    } else if (nextState === GAME_STATES.LEVEL_1_COMPLETED) {
+      this.screensUI?.showLevel1Completed(this.lastRunSummary);
+    } else if (nextState === GAME_STATES.LEVEL_2_COMPLETED) {
+      this.screensUI?.showLevel2Completed(this.lastRunSummary);
+    } else if (nextState === GAME_STATES.GAME_OVER) {
+      this.screensUI?.showGameOver(this.lastRunSummary);
+    } else if (nextState === GAME_STATES.FINAL_VICTORY) {
+      this.screensUI?.showFinalVictory(this.lastRunSummary, { bestScore: this.lastRunSummary.score });
     }
-  }
-
-  showPauseOverlay() {
-    if (!this.overlayEl) return;
-    this.overlayEl.classList.remove('hidden');
-    this.overlayEl.innerHTML = `
-      <div class="menu-card">
-        <div class="menu-badge">EXPEDITION PAUSED</div>
-        <h2 class="menu-title">SYSTEMS ON STANDBY</h2>
-        <p class="menu-subtitle">Press [SPACE] to resume alignment or [R] to restart this sea chart.</p>
-        <div class="menu-actions">
-          <button id="btn-resume-pause" class="btn btn-primary" type="button">Resume</button>
-          <button id="btn-restart-pause" class="btn btn-gold" type="button">Restart Level</button>
-          <button id="btn-menu-pause" class="btn" type="button">Main Menu</button>
-        </div>
-      </div>
-    `;
-    this.overlayEl.querySelector('#btn-resume-pause')?.addEventListener('click', () => {
-      this.audio.playClick();
-      this.togglePause();
-    });
-    this.overlayEl.querySelector('#btn-restart-pause')?.addEventListener('click', () => {
-      this.audio.playClick();
-      this.restartCurrentLevel();
-    });
-    this.overlayEl.querySelector('#btn-menu-pause')?.addEventListener('click', () => {
-      this.audio.playClick();
-      this.returnToMainMenu();
-    });
   }
 
   loadLevel(levelNumber) {
