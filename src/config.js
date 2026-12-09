@@ -1,0 +1,58 @@
+export const GAME_CONFIG = {
+  gameId: 'G0956',
+  title: 'Compass Collimator',
+  worldWidth: 1280,
+  worldHeight: 720,
+  chartBounds: {
+    left: 56,
+    top: 84,
+    right: 1224,
+    bottom: 636,
+  },
+  colors: {
+    abyss: '#04101f',
+    oceanDeep: '#071d36',
+    oceanMid: '#0b2d52',
+    oceanLight: '#134475',
+    cyan: '#38f3ff',
+    turquoise: '#1dd3b0',
+    gold: '#e8b94c',
+    goldBright: '#ffe184',
+    whiteGlow: '#f2fbff',
+    danger: '#ff5d6c',
+    warning: '#ffb347',
+  },
+  beam: {
+    minWidthDeg: 4,
+    maxWidthDeg: 46,
+    defaultWidthDeg: 26,
+    collimationMaxWidthDeg: 14,
+    optimalWidthDeg: 9,
+    widthAdjustSpeed: 28,
+    maxRayLength: 1600,
+  },
+  rig: {
+    needleRotateSpeed: 95, // deg/s
+    collimatorRotateSpeed: 88, // deg/s
+    collimatorAlignToleranceDeg: 14,
+    optimalCollimatorAlignDeg: 4,
+    compassRadius: 48,
+    collimatorRadius: 62,
+  },
+  battery: {
+    maxEnergy: 100,
+    batteryADrainPerSec: 11,
+    batteryARechargePerSec: 14,
+    batteryBDrainPerDash: 28,
+    batteryBRechargePerSec: 8.5,
+    lowThreshold: 22,
+    lockoutRecoverThreshold: 12,
+  },
+  dash: {
+    distance: 155,
+    duration: 0.22,
+    cooldown: 1.4,
+    minBatteryRequired: 24,
+  },
+  storageKey: 'g0956_compass_collimator_save_v1',
+};
