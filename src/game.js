@@ -130,6 +130,10 @@ export class CompassCollimatorGame {
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
     this.handleStateChange(this.state.current);
   }
 
@@ -191,6 +195,9 @@ export class CompassCollimatorGame {
   }
 
   startLevel(levelNumber) {
+    if (levelNumber === 1) {
+      this.lastRunSummary.totalCampaignScore = 0;
+    }
     this.loadLevel(levelNumber);
     const targetState =
       levelNumber === 2 ? GAME_STATES.LEVEL_2_PLAYING : GAME_STATES.LEVEL_1_PLAYING;
