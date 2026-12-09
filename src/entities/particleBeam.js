@@ -1,5 +1,5 @@
 import { GAME_CONFIG } from '../config.js';
-import { angleToVector, degToRad } from '../core/geometry.js';
+import { angleToVector, clamp, degToRad } from '../core/geometry.js';
 
 /**
  * Generates and renders the primary azimuth particle stream prior to
@@ -7,9 +7,41 @@ import { angleToVector, degToRad } from '../core/geometry.js';
  */
 export class ParticleBeam {
   constructor({ widthDeg = GAME_CONFIG.beam.defaultWidthDeg } = {}) {
-    this.widthDeg = widthDeg;
+    this.widthDeg = clamp(
+      widthDeg,
+      GAME_CONFIG.beam.minWidthDeg,
+      GAME_CONFIG.beam.maxWidthDeg
+    );
     this.particles = [];
     this.spawnAccumulator = 0;
+  }
+
+  adjustWidth(direction, dt, speed = GAME_CONFIG.beam.widthAdjustSpeed) {
+    if (direction === 0) return false;
+    const prev = this.widthDeg;
+    this.widthDeg = clamp(
+      this.widthDeg + direction * speed * dt,
+      GAME_CONFIG.beam.minWidthDeg,
+      GAME_CONFIG.beam.maxWidthDeg
+    );
+    return this.widthDeg !== prev;
+  }
+
+  narrow(dt) {
+    return this.adjustWidth(-1, dt);
+  }
+
+  widen(dt) {
+    return this.adjustWidth(1, dt);
+  }
+
+  getConcentrationFactor() {
+    const span = GAME_CONFIG.beam.maxWidthDeg - GAME_CONFIG.beam.minWidthDeg;
+    return clamp(1 - (this.widthDeg - GAME_CONFIG.beam.minWidthDeg) / span, 0, 1);
+  }
+
+  isNarrowEnoughForCollimation() {
+    return this.widthDeg <= GAME_CONFIG.beam.collimationMaxWidthDeg;
   }
 
   update(dt, originX, originY, azimuthDeg, maxLength = 260) {
@@ -51,12 +83,14 @@ export class ParticleBeam {
   renderEmitterCone(ctx, originX, originY, azimuthDeg, collimatorRadius, isCollimated) {
     const rad = degToRad(azimuthDeg);
     const halfRad = degToRad(this.widthDeg * 0.5);
-    const coneLength = isCollimated ? collimatorRadius : collimatorRadius + 150;
+    const concentration = this.getConcentrationFactor();
+    const coneLength = isCollimated ? collimatorRadius : collimatorRadius + 150 * (1 - concentration * 0.35);
 
     ctx.save();
+    const coreAlpha = 0.28 + concentration * 0.34;
     const grad = ctx.createRadialGradient(originX, originY, 12, originX, originY, coneLength);
-    grad.addColorStop(0, 'rgba(56, 243, 255, 0.42)');
-    grad.addColorStop(0.6, 'rgba(29, 211, 176, 0.16)');
+    grad.addColorStop(0, `rgba(56, 243, 255, ${coreAlpha.toFixed(3)})`);
+    grad.addColorStop(0.6, `rgba(29, 211, 176, ${(0.12 + concentration * 0.16).toFixed(3)})`);
     grad.addColorStop(1, 'rgba(56, 243, 255, 0)');
 
     ctx.fillStyle = grad;
@@ -66,9 +100,21 @@ export class ParticleBeam {
     ctx.closePath();
     ctx.fill();
 
+    // Cone edge lines show current beam width clearly
+    ctx.strokeStyle = this.isNarrowEnoughForCollimation()
+      ? 'rgba(56, 243, 255, 0.5)'
+      : 'rgba(232, 185, 76, 0.42)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(originX + Math.cos(rad - halfRad) * coneLength, originY + Math.sin(rad - halfRad) * coneLength);
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(originX + Math.cos(rad + halfRad) * coneLength, originY + Math.sin(rad + halfRad) * coneLength);
+    ctx.stroke();
+
     // Render stream particles
     for (const p of this.particles) {
-      const alpha = Math.max(0, 1 - p.life / p.maxLife) * 0.85;
+      const alpha = Math.max(0, 1 - p.life / p.maxLife) * (0.65 + concentration * 0.3);
       ctx.fillStyle = `rgba(210, 252, 255, ${alpha.toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
