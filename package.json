@@ -1,0 +1,16 @@
+{
+  "name": "compass-collimator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "G0956: Compass Collimator - 2D nautical azimuth-needle collimator puzzle game",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "test": "node --test tests/game.test.js"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}
