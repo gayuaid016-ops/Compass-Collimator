@@ -564,7 +564,9 @@ export class CompassCollimatorGame {
     const stormIntensity = this.state.getActiveLevelNumber() === 2 ? 1 : 0;
     this.chartRenderer.render(ctx, this.elapsedTime, stormIntensity);
 
-    if (this.activeLevel && this.state.current !== GAME_STATES.MAIN_MENU) {
+    if (this.state.current === GAME_STATES.MAIN_MENU) {
+      this.renderMenuBackdropPreview(ctx);
+    } else if (this.activeLevel) {
       const selectedRig = this.getSelectedRig();
 
       this.dashSystem.render(ctx, selectedRig, this.batterySystem);
@@ -632,6 +634,33 @@ export class CompassCollimatorGame {
     ctx.fillRect(barX, y + 8, barW, 8);
     ctx.fillStyle = this.hullIntegrity <= 40 ? '#ff5d6c' : '#1dd3b0';
     ctx.fillRect(barX, y + 8, (barW * this.hullIntegrity) / 100, 8);
+    ctx.restore();
+  }
+
+  renderMenuBackdropPreview(ctx) {
+    const cx = 215;
+    const cy = 360;
+    const angle = Math.sin(this.elapsedTime * 0.45) * 0.38;
+
+    ctx.save();
+    ctx.globalAlpha = 0.38;
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+
+    ctx.strokeStyle = GAME_CONFIG.colors.gold;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 56, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = GAME_CONFIG.colors.cyan;
+    ctx.lineWidth = 2.5;
+    for (const off of [-6, 0, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(56, off);
+      ctx.lineTo(920, off);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
