@@ -1,5 +1,6 @@
 import { GAME_CONFIG } from './config.js';
 import { GAME_STATES, GameStateManager } from './core/gameState.js';
+import { ChartRenderer } from './ui/chartRenderer.js';
 import { MenuUI } from './ui/menu.js';
 
 /**
@@ -16,6 +17,7 @@ export class CompassCollimatorGame {
     this.lastFrameTime = 0;
     this.rafId = null;
     this.isRunning = false;
+    this.chartRenderer = new ChartRenderer();
 
     this.state = new GameStateManager(GAME_STATES.MAIN_MENU);
     this.overlayEl = document.getElementById('overlay-layer');
@@ -101,12 +103,8 @@ export class CompassCollimatorGame {
     ctx.save();
     ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
-    const grad = ctx.createLinearGradient(0, 0, 0, this.height);
-    grad.addColorStop(0, GAME_CONFIG.colors.abyss);
-    grad.addColorStop(0.55, GAME_CONFIG.colors.oceanDeep);
-    grad.addColorStop(1, GAME_CONFIG.colors.oceanMid);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, this.width, this.height);
+    const stormIntensity = this.state.getActiveLevelNumber() === 2 ? 1 : 0;
+    this.chartRenderer.render(ctx, this.elapsedTime, stormIntensity);
 
     ctx.restore();
   }
