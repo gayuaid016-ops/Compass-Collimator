@@ -10,6 +10,7 @@ import { BeamSystem } from './systems/beamSystem.js';
 import { ScoringSystem } from './systems/scoringSystem.js';
 import { ParticleSystem } from './systems/particles.js';
 import { AudioSystem } from './systems/audio.js';
+import { SaveSystem } from './systems/saveSystem.js';
 import { ChartRenderer } from './ui/chartRenderer.js';
 import { HudUI } from './ui/hud.js';
 import { MenuUI } from './ui/menu.js';
@@ -38,6 +39,7 @@ export class CompassCollimatorGame {
     this.scoringSystem = new ScoringSystem();
     this.particles = new ParticleSystem();
     this.audio = new AudioSystem();
+    this.saveSystem = new SaveSystem();
     this.hud = new HudUI();
 
     this.activeLevel = null;
@@ -148,15 +150,16 @@ export class CompassCollimatorGame {
   }
 
   handleStateChange(nextState) {
+    const progress = this.saveSystem.load();
     if (nextState === GAME_STATES.MAIN_MENU) {
       this.hud.hide();
-      this.menuUI?.showMainMenu();
+      this.menuUI?.showMainMenu(progress);
     } else if (nextState === GAME_STATES.INSTRUCTIONS) {
       this.hud.hide();
       this.menuUI?.showInstructions();
     } else if (nextState === GAME_STATES.LEVEL_SELECT) {
       this.hud.hide();
-      this.menuUI?.showLevelSelect();
+      this.menuUI?.showLevelSelect(progress);
     } else if (nextState === GAME_STATES.LEVEL_1_PLAYING || nextState === GAME_STATES.LEVEL_2_PLAYING) {
       this.menuUI?.hide();
       this.hud.show();
@@ -169,7 +172,7 @@ export class CompassCollimatorGame {
     } else if (nextState === GAME_STATES.GAME_OVER) {
       this.screensUI?.showGameOver(this.lastRunSummary);
     } else if (nextState === GAME_STATES.FINAL_VICTORY) {
-      this.screensUI?.showFinalVictory(this.lastRunSummary, { bestScore: this.lastRunSummary.score });
+      this.screensUI?.showFinalVictory(this.lastRunSummary, progress);
     }
   }
 
@@ -512,13 +515,15 @@ export class CompassCollimatorGame {
   completeActiveLevel() {
     const levelNum = this.activeLevel.number;
     this.scoringSystem.finalizeLevelBonus();
+    const finalScore = this.scoringSystem.getDisplayScore();
+    this.saveSystem.recordLevelCompletion(levelNum, finalScore);
     this.lastRunSummary = {
       level: levelNum,
-      score: this.scoringSystem.getDisplayScore(),
+      score: finalScore,
       accuracy: this.scoringSystem.getAccuracyPercent(),
       timeSec: Math.round(this.scoringSystem.elapsedSec),
       reason: '',
-      totalCampaignScore: (this.lastRunSummary.totalCampaignScore || 0) + this.scoringSystem.getDisplayScore(),
+      totalCampaignScore: (this.lastRunSummary.totalCampaignScore || 0) + finalScore,
     };
     this.audio.playVictory();
     this.hud.hide();
