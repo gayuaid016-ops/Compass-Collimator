@@ -1,9 +1,15 @@
 import { GAME_CONFIG } from './config.js';
-import { GAME_STATES, GameStateManager } from './core/gameState.js';
+import {
+  GAME_STATES,
+  GameStateManager,
+  getCompletedState,
+  getPausedState,
+  getPlayingState,
+} from './core/gameState.js';
 import { InputController } from './core/input.js';
 import { updateAperturesWithRayHits } from './core/collision.js';
-import { createLevel1 } from './levels/level1.js';
-import { createLevel2 } from './levels/level2.js';
+import { clampRigToChart } from './core/physics.js';
+import { createLevel } from './levels/levelRegistry.js';
 import { BatterySystem } from './systems/batterySystem.js';
 import { DashSystem } from './systems/dashSystem.js';
 import { BeamSystem } from './systems/beamSystem.js';
@@ -94,9 +100,9 @@ export class CompassCollimatorGame {
             this.audio.playClick();
             this.returnToMainMenu();
           },
-          onNextLevel: () => {
+          onNextLevel: (nextLvl) => {
             this.audio.playClick();
-            this.startLevel(2);
+            this.startLevel(nextLvl ?? this.state.getActiveLevelNumber() + 1);
           },
           onReplayLevel: (lvl) => {
             this.audio.playClick();
@@ -155,6 +161,8 @@ export class CompassCollimatorGame {
 
   handleStateChange(nextState) {
     const progress = this.saveSystem.load();
+    const parsed = this.state.parseLevelFromState(nextState);
+
     if (nextState === GAME_STATES.MAIN_MENU) {
       this.hud.hide();
       this.menuUI?.showMainMenu(progress);
@@ -164,15 +172,13 @@ export class CompassCollimatorGame {
     } else if (nextState === GAME_STATES.LEVEL_SELECT) {
       this.hud.hide();
       this.menuUI?.showLevelSelect(progress);
-    } else if (nextState === GAME_STATES.LEVEL_1_PLAYING || nextState === GAME_STATES.LEVEL_2_PLAYING) {
+    } else if (parsed?.phase === 'PLAYING') {
       this.menuUI?.hide();
       this.hud.show();
-    } else if (nextState === GAME_STATES.LEVEL_1_PAUSED || nextState === GAME_STATES.LEVEL_2_PAUSED) {
-      this.screensUI?.showPause(this.state.getActiveLevelNumber());
-    } else if (nextState === GAME_STATES.LEVEL_1_COMPLETED) {
-      this.screensUI?.showLevel1Completed(this.lastRunSummary);
-    } else if (nextState === GAME_STATES.LEVEL_2_COMPLETED) {
-      this.screensUI?.showLevel2Completed(this.lastRunSummary);
+    } else if (parsed?.phase === 'PAUSED') {
+      this.screensUI?.showPause(parsed.level);
+    } else if (parsed?.phase === 'COMPLETED') {
+      this.screensUI?.showLevelCompleted(parsed.level, this.lastRunSummary);
     } else if (nextState === GAME_STATES.GAME_OVER) {
       this.screensUI?.showGameOver(this.lastRunSummary);
     } else if (nextState === GAME_STATES.FINAL_VICTORY) {
@@ -181,7 +187,7 @@ export class CompassCollimatorGame {
   }
 
   loadLevel(levelNumber) {
-    this.activeLevel = levelNumber === 2 ? createLevel2() : createLevel1();
+    this.activeLevel = createLevel(levelNumber);
     this.selectedRigId = this.activeLevel.rigs[0]?.id ?? 1;
     this.selectRig(this.selectedRigId);
 
@@ -199,8 +205,7 @@ export class CompassCollimatorGame {
       this.lastRunSummary.totalCampaignScore = 0;
     }
     this.loadLevel(levelNumber);
-    const targetState =
-      levelNumber === 2 ? GAME_STATES.LEVEL_2_PLAYING : GAME_STATES.LEVEL_1_PLAYING;
+    const targetState = getPlayingState(levelNumber);
     if (this.state.current === targetState) {
       this.handleStateChange(targetState);
     } else {
@@ -212,8 +217,7 @@ export class CompassCollimatorGame {
     if (!this.activeLevel && !this.state.isPlaying() && !this.state.isPaused()) return;
     const lvlNum = this.state.getActiveLevelNumber();
     this.loadLevel(lvlNum);
-    const playState =
-      lvlNum === 2 ? GAME_STATES.LEVEL_2_PLAYING : GAME_STATES.LEVEL_1_PLAYING;
+    const playState = getPlayingState(lvlNum);
     if (this.state.current !== playState) {
       this.state.transition(playState);
     } else {
@@ -223,14 +227,11 @@ export class CompassCollimatorGame {
   }
 
   togglePause() {
-    if (this.state.current === GAME_STATES.LEVEL_1_PLAYING) {
-      this.state.transition(GAME_STATES.LEVEL_1_PAUSED);
-    } else if (this.state.current === GAME_STATES.LEVEL_1_PAUSED) {
-      this.state.transition(GAME_STATES.LEVEL_1_PLAYING);
-    } else if (this.state.current === GAME_STATES.LEVEL_2_PLAYING) {
-      this.state.transition(GAME_STATES.LEVEL_2_PAUSED);
-    } else if (this.state.current === GAME_STATES.LEVEL_2_PAUSED) {
-      this.state.transition(GAME_STATES.LEVEL_2_PLAYING);
+    const lvlNum = this.state.getActiveLevelNumber();
+    if (this.state.isPlaying()) {
+      this.state.transition(getPausedState(lvlNum));
+    } else if (this.state.isPaused()) {
+      this.state.transition(getPlayingState(lvlNum));
     }
   }
 
@@ -368,6 +369,7 @@ export class CompassCollimatorGame {
     const level = this.activeLevel;
     const selectedRig = this.getSelectedRig();
     const actions = this.input.getContinuousActions();
+    const drainMult = level.batteryDrainMultiplier || 1;
 
     // Primary equipment controls powered by Battery A
     const primaryRequested =
@@ -377,15 +379,15 @@ export class CompassCollimatorGame {
       if (this.batterySystem.canUsePrimaryControls()) {
         if (actions.needleDir !== 0) {
           selectedRig.compass.rotate(actions.needleDir, dt);
-          this.batterySystem.consumePrimary(dt, 0.9);
+          this.batterySystem.consumePrimary(dt, 0.9 * drainMult);
         }
         if (actions.collimatorDir !== 0) {
           selectedRig.collimator.rotate(actions.collimatorDir, dt);
-          this.batterySystem.consumePrimary(dt, 0.85);
+          this.batterySystem.consumePrimary(dt, 0.85 * drainMult);
         }
         if (actions.beamWidthDir !== 0) {
           selectedRig.particleBeam.adjustWidth(actions.beamWidthDir, dt);
-          this.batterySystem.consumePrimary(dt, 0.65);
+          this.batterySystem.consumePrimary(dt, 0.65 * drainMult);
         }
       } else {
         this.setWarning('BATTERY A LOCKED — RECHARGING', 1.1);
@@ -396,9 +398,44 @@ export class CompassCollimatorGame {
     if (actions.needleDir === 0) selectedRig.compass.rotate(0, dt);
     if (actions.collimatorDir === 0) selectedRig.collimator.rotate(0, dt);
 
-    // Update dash & batteries
+    // Update dash, buoys, reflectors & batteries
     this.dashSystem.update(dt);
-    this.batterySystem.update(dt, { isDashing: this.dashSystem.isDashing() });
+
+    // Keep rigs clear of solid basalt reefs
+    for (const reef of level.reefs || []) {
+      for (const rig of level.rigs) {
+        if (reef.intersectsRig(rig)) {
+          if (this.dashSystem.activeDash?.rig === rig) {
+            this.dashSystem.activeDash = null;
+          }
+          const dx = rig.compass.x - reef.x;
+          const dy = rig.compass.y - reef.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const pushDist = reef.radius * 0.9 + rig.compass.radius * 0.85 + 3;
+          const clamped = clampRigToChart(
+            reef.x + (dx / dist) * pushDist,
+            reef.y + (dy / dist) * pushDist
+          );
+          rig.compass.x = clamped.x;
+          rig.compass.y = clamped.y;
+        }
+      }
+    }
+
+    let rechargeMultiplier = 1;
+    for (const buoy of level.buoys || []) {
+      if (buoy.checkRigs(level.rigs)) {
+        rechargeMultiplier = Math.max(rechargeMultiplier, buoy.rechargeBoost);
+      }
+    }
+    for (const reflector of level.reflectors || []) {
+      reflector.update(dt, this.elapsedTime);
+    }
+
+    this.batterySystem.update(dt, {
+      isDashing: this.dashSystem.isDashing(),
+      rechargeMultiplier,
+    });
 
     if (this.batterySystem.isBatteryALow() && !this.warningMessage) {
       this.setWarning('LOW BATTERY A WARNING', 0.9);
@@ -431,7 +468,11 @@ export class CompassCollimatorGame {
       rig.particleBeam.update(dt, rig.compass.x, rig.compass.y, rig.compass.angleDeg);
     }
 
-    const rayOutputs = this.beamSystem.traceAll(level.rigs, level.apertures, level.storms);
+    const rayOutputs = this.beamSystem.traceAll(level.rigs, level.apertures, level.storms, {
+      reefs: level.reefs || [],
+      reflectors: level.reflectors || [],
+      maxBeamWidthDeg: level.maxBeamWidthDeg ?? null,
+    });
     for (const out of rayOutputs) {
       const prev = this.rigCollimatedPrev.get(out.rigId) || false;
       if (out.isCollimated && !prev) {
@@ -534,9 +575,7 @@ export class CompassCollimatorGame {
     };
     this.audio.playVictory();
     this.hud.hide();
-    this.state.transition(
-      levelNum === 2 ? GAME_STATES.LEVEL_2_COMPLETED : GAME_STATES.LEVEL_1_COMPLETED
-    );
+    this.state.transition(getCompletedState(levelNum));
   }
 
   triggerGameOver(reason) {
@@ -561,7 +600,7 @@ export class CompassCollimatorGame {
     ctx.save();
     ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
-    const stormIntensity = this.state.getActiveLevelNumber() === 2 ? 1 : 0;
+    const stormIntensity = this.state.getActiveLevelNumber() >= 2 ? 1 : 0;
     this.chartRenderer.render(ctx, this.elapsedTime, stormIntensity);
 
     if (this.state.current === GAME_STATES.MAIN_MENU) {
@@ -569,8 +608,20 @@ export class CompassCollimatorGame {
     } else if (this.activeLevel) {
       const selectedRig = this.getSelectedRig();
 
+      for (const buoy of this.activeLevel.buoys || []) {
+        buoy.render(ctx, this.elapsedTime);
+      }
+
       this.dashSystem.render(ctx, selectedRig, this.batterySystem);
       this.beamSystem.render(ctx, this.elapsedTime);
+
+      for (const reef of this.activeLevel.reefs || []) {
+        reef.render(ctx);
+      }
+
+      for (const reflector of this.activeLevel.reflectors || []) {
+        reflector.render(ctx);
+      }
 
       for (const rig of this.activeLevel.rigs) {
         rig.particleBeam.renderEmitterCone(
@@ -602,8 +653,8 @@ export class CompassCollimatorGame {
 
       this.particles.render(ctx);
 
-      // Level 2 hull integrity gauge drawn cleanly on chart corner
-      if (this.activeLevel.number === 2) {
+      // Rig hull integrity gauge drawn cleanly on chart corner for storm sectors
+      if (this.activeLevel.storms.length > 0) {
         this.renderHullBar(ctx);
       }
     }

@@ -43,8 +43,13 @@ export class CollimatorEntity {
     return this.angleDeg;
   }
 
-  evaluateCoupling(azimuthDeg, beamWidthDeg) {
-    this.collimation = computeCollimationQuality(azimuthDeg, this.angleDeg, beamWidthDeg);
+  evaluateCoupling(azimuthDeg, beamWidthDeg, maxWidthOverride = null) {
+    this.collimation = computeCollimationQuality(
+      azimuthDeg,
+      this.angleDeg,
+      beamWidthDeg,
+      maxWidthOverride
+    );
     return this.collimation;
   }
 

@@ -11,10 +11,15 @@ export function clampRigToChart(x, y, margin = 74, bounds = GAME_CONFIG.chartBou
   };
 }
 
-export function computeCollimationQuality(azimuthDeg, collimatorDeg, beamWidthDeg) {
+export function computeCollimationQuality(
+  azimuthDeg,
+  collimatorDeg,
+  beamWidthDeg,
+  maxWidthOverride = null
+) {
   const angleError = Math.abs(shortestAngleDiffDeg(azimuthDeg, collimatorDeg));
   const maxAlignErr = GAME_CONFIG.rig.collimatorAlignToleranceDeg;
-  const maxWidth = GAME_CONFIG.beam.collimationMaxWidthDeg;
+  const maxWidth = maxWidthOverride ?? GAME_CONFIG.beam.collimationMaxWidthDeg;
 
   const angleAligned = angleError <= maxAlignErr;
   const widthNarrowed = beamWidthDeg <= maxWidth;
@@ -35,6 +40,7 @@ export function computeCollimationQuality(azimuthDeg, collimatorDeg, beamWidthDe
     widthNarrowed,
     isCollimated,
     quality,
+    maxWidthRequired: maxWidth,
   };
 }
 

@@ -2,7 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GAME_CONFIG } from '../src/config.js';
-import { GAME_STATES, GameStateManager } from '../src/core/gameState.js';
+import {
+  GAME_STATES,
+  GameStateManager,
+  TOTAL_CAMPAIGN_LEVELS,
+  getCompletedState,
+  getPausedState,
+  getPlayingState,
+} from '../src/core/gameState.js';
 import {
   angleToVector,
   normalizeAngleDeg,
@@ -16,6 +23,9 @@ import { CollimatorEntity } from '../src/entities/collimator.js';
 import { ParticleBeam } from '../src/entities/particleBeam.js';
 import { ApertureEntity } from '../src/entities/aperture.js';
 import { StormEntity } from '../src/entities/storm.js';
+import { ReefEntity } from '../src/entities/reef.js';
+import { ReflectorEntity } from '../src/entities/reflector.js';
+import { CapacitorBuoyEntity } from '../src/entities/capacitorBuoy.js';
 import { BatterySystem } from '../src/systems/batterySystem.js';
 import { DashSystem } from '../src/systems/dashSystem.js';
 import { BeamSystem } from '../src/systems/beamSystem.js';
@@ -23,9 +33,11 @@ import { ScoringSystem } from '../src/systems/scoringSystem.js';
 import { SaveSystem } from '../src/systems/saveSystem.js';
 import { createLevel1 } from '../src/levels/level1.js';
 import { createLevel2 } from '../src/levels/level2.js';
+import { LEVEL_CATALOG, TOTAL_LEVELS, createLevel } from '../src/levels/levelRegistry.js';
 
-test('GameStateManager supports all 11 required states and valid transitions', () => {
-  assert.equal(Object.keys(GAME_STATES).length, 11);
+test('GameStateManager supports all 10-level campaign states and valid transitions', () => {
+  assert.equal(TOTAL_CAMPAIGN_LEVELS, 10);
+  assert.equal(Object.keys(GAME_STATES).length, 35);
   const fsm = new GameStateManager(GAME_STATES.MAIN_MENU);
   assert.equal(fsm.current, GAME_STATES.MAIN_MENU);
 
@@ -40,10 +52,17 @@ test('GameStateManager supports all 11 required states and valid transitions', (
   assert.equal(fsm.isPaused(), true);
   fsm.transition(GAME_STATES.LEVEL_1_PLAYING);
   fsm.transition(GAME_STATES.LEVEL_1_COMPLETED);
-  fsm.transition(GAME_STATES.LEVEL_2_PLAYING);
-  fsm.transition(GAME_STATES.LEVEL_2_PAUSED);
-  fsm.transition(GAME_STATES.LEVEL_2_PLAYING);
-  fsm.transition(GAME_STATES.LEVEL_2_COMPLETED);
+
+  for (let lvl = 2; lvl <= 10; lvl++) {
+    fsm.transition(getPlayingState(lvl));
+    assert.equal(fsm.getActiveLevelNumber(), lvl);
+    fsm.transition(getPausedState(lvl));
+    assert.equal(fsm.isPaused(), true);
+    fsm.transition(getPlayingState(lvl));
+    fsm.transition(getCompletedState(lvl));
+    assert.equal(fsm.isCompleted(), true);
+  }
+
   fsm.transition(GAME_STATES.FINAL_VICTORY);
   assert.equal(fsm.current, GAME_STATES.FINAL_VICTORY);
 
@@ -267,4 +286,132 @@ test('ScoringSystem and SaveSystem track scores, timers, and LocalStorage persis
   assert.equal(loaded.level1Completed, true);
   assert.equal(loaded.level2Unlocked, true);
   assert.equal(loaded.level1Best, 780);
+  assert.equal(save.isLevelUnlocked(2), true);
+  assert.equal(save.isLevelUnlocked(3), false);
+
+  for (let lvl = 2; lvl <= 10; lvl++) {
+    save.recordLevelCompletion(lvl, 800 + lvl * 25);
+  }
+  const finalSave = save.load();
+  assert.equal(finalSave.unlockedLevel, 10);
+  assert.equal(finalSave.completedLevels[10], true);
+  assert.ok(finalSave.totalScore > 8000);
+});
+
+test('Reef blocks beams, Brass Mirrors reflect parallel rays, and Capacitor Buoys boost recharge', () => {
+  const rig = {
+    id: 1,
+    compass: new CompassEntity({ id: 1, x: 190, y: 210, angleDeg: 349 }),
+    collimator: new CollimatorEntity({ angleDeg: 349 }),
+    particleBeam: new ParticleBeam({ widthDeg: 8 }),
+  };
+  const reef = new ReefEntity({ id: 1, x: 585, y: 228, radius: 46 });
+  const reflector = new ReflectorEntity({ id: 1, x: 520, y: 145, length: 96, angleDeg: 3 });
+  const aperture = new ApertureEntity({
+    id: 1,
+    x: 860,
+    y: 250,
+    radius: 26,
+    requiredAngleDeg: 17,
+    angleToleranceDeg: 12,
+  });
+
+  const beamSystem = new BeamSystem();
+  // Mirror reflection hits shielded aperture cleanly
+  const mirrorOut = beamSystem.traceAll([rig], [aperture], [], {
+    reefs: [reef],
+    reflectors: [reflector],
+  });
+  assert.equal(mirrorOut[0].isCollimated, true);
+  assert.equal(mirrorOut[0].hitAperture?.id, 1);
+  assert.equal(aperture.isAngleAccepted(mirrorOut[0].rayAngleDeg), true);
+
+  // Direct aim through reef is blocked
+  rig.compass.angleDeg = 4;
+  rig.collimator.angleDeg = 4;
+  const blockedOut = beamSystem.traceAll([rig], [aperture], [], {
+    reefs: [reef],
+    reflectors: [reflector],
+  });
+  assert.equal(blockedOut[0].hitAperture, null);
+
+  const buoy = new CapacitorBuoyEntity({ id: 1, x: 190, y: 210, radius: 95, rechargeBoost: 2.2 });
+  assert.equal(buoy.checkRigs([rig]), true);
+});
+
+test('All 10 levels instantiate cleanly and every aperture has a valid reachable sightline', () => {
+  assert.equal(TOTAL_LEVELS, 10);
+  assert.equal(LEVEL_CATALOG.length, 10);
+
+  const beamSystem = new BeamSystem();
+
+  for (let lvlNum = 1; lvlNum <= 10; lvlNum++) {
+    const level = createLevel(lvlNum);
+    assert.equal(level.number, lvlNum);
+    assert.ok(level.rigs.length >= 1);
+    assert.ok(level.apertures.length >= 2);
+    assert.equal(typeof level.getGuidance(level.rigs[0], level.apertures), 'string');
+
+    // Verify no rig starts overlapping any reef or storm at t=0
+    for (const rig of level.rigs) {
+      for (const reef of level.reefs || []) {
+        assert.equal(
+          reef.intersectsRig(rig),
+          false,
+          `Level ${lvlNum} rig #${rig.id} should not start inside reef ${reef.label}`
+        );
+      }
+      for (const storm of level.storms || []) {
+        assert.equal(
+          storm.intersectsRig(rig),
+          false,
+          `Level ${lvlNum} rig #${rig.id} should not start inside storm #${storm.id}`
+        );
+      }
+    }
+
+    // Verify each aperture can receive a collimated, angle-accepted ray from at least one rig
+    // (either from initial rig positions, after up to 2 tactical dashes, or via reflector bounce)
+    for (const ap of level.apertures) {
+      let solved = false;
+      const testRigs = level.rigs.map((r) => ({
+        id: r.id,
+        compass: new CompassEntity({ id: r.id, x: r.compass.x, y: r.compass.y, angleDeg: 0 }),
+        collimator: new CollimatorEntity({ angleDeg: 0 }),
+        particleBeam: new ParticleBeam({ widthDeg: Math.min(8, level.maxBeamWidthDeg ?? 8) }),
+      }));
+
+      // Candidate rig positions: original + tactical dash offsets (North, South, East)
+      const candidates = [];
+      for (const baseRig of testRigs) {
+        candidates.push({ rig: baseRig, x: baseRig.compass.x, y: baseRig.compass.y });
+        candidates.push({ rig: baseRig, x: baseRig.compass.x, y: Math.max(145, baseRig.compass.y - 140) });
+        candidates.push({ rig: baseRig, x: baseRig.compass.x, y: Math.min(570, baseRig.compass.y + 140) });
+        candidates.push({ rig: baseRig, x: Math.min(1100, baseRig.compass.x + 150), y: baseRig.compass.y });
+      }
+
+      for (const cand of candidates) {
+        if (solved) break;
+        cand.rig.compass.x = cand.x;
+        cand.rig.compass.y = cand.y;
+
+        // Sweep full 360 deg in 1 deg steps (tests both direct & mirror-reflected lines)
+        for (let deg = 0; deg < 360; deg += 1) {
+          cand.rig.compass.angleDeg = deg;
+          cand.rig.collimator.angleDeg = deg;
+          const out = beamSystem.traceAll([cand.rig], level.apertures, [], {
+            reefs: level.reefs || [],
+            reflectors: level.reflectors || [],
+            maxBeamWidthDeg: level.maxBeamWidthDeg ?? null,
+          })[0];
+          if (out.isCollimated && out.hitAperture?.id === ap.id && ap.isAngleAccepted(out.rayAngleDeg)) {
+            solved = true;
+            break;
+          }
+        }
+      }
+
+      assert.equal(solved, true, `Level ${lvlNum} aperture ${ap.label} must have a valid reachable solution`);
+    }
+  }
 });

@@ -1,5 +1,7 @@
+import { TOTAL_LEVELS } from '../levels/levelRegistry.js';
+
 /**
- * Dedicated screen overlays for Pause, Level 1 Completed, Level 2 Completed,
+ * Dedicated screen overlays for Pause, Level Completed (1-10),
  * Game Over, and Final Victory.
  */
 export class ScreensUI {
@@ -14,10 +16,11 @@ export class ScreensUI {
   }
 
   showPause(levelNum) {
+    const padded = String(levelNum).padStart(2, '0');
     this.container.classList.remove('hidden');
     this.container.innerHTML = `
       <div class="menu-card">
-        <div class="menu-badge">SECTOR 0${levelNum} PAUSED</div>
+        <div class="menu-badge">SECTOR ${padded} PAUSED</div>
         <h2 class="menu-title">INSTRUMENTS ON STANDBY</h2>
         <p class="menu-subtitle">Press [SPACE] to resume calibration or [R] for an instant restart.</p>
         <div class="menu-actions">
@@ -32,40 +35,22 @@ export class ScreensUI {
     this.container.querySelector('#btn-pause-menu').addEventListener('click', () => this.handlers.onMainMenu());
   }
 
-  showLevel1Completed(summary) {
-    this.container.classList.remove('hidden');
-    this.container.innerHTML = `
-      <div class="menu-card">
-        <div class="menu-badge">SECTOR 01 CALIBRATED</div>
-        <h2 class="menu-title">LEVEL 1 COMPLETED</h2>
-        <p class="menu-subtitle">
-          Calm Cartographer Sea apertures locked in parallel harmony. Sector 2 is now unlocked!
-        </p>
-        <div class="stats-row">
-          <div class="stat-chip"><span>SCORE</span><strong>${summary.score}</strong></div>
-          <div class="stat-chip"><span>ACCURACY</span><strong>${summary.accuracy}%</strong></div>
-          <div class="stat-chip"><span>TIME</span><strong>${summary.timeSec}s</strong></div>
-        </div>
-        <div class="menu-actions">
-          <button id="btn-next-level2" class="btn btn-primary" type="button">Proceed to Level 2</button>
-          <button id="btn-replay-l1" class="btn btn-gold" type="button">Replay Level 1</button>
-          <button id="btn-l1-menu" class="btn" type="button">Main Menu</button>
-        </div>
-      </div>
-    `;
-    this.container.querySelector('#btn-next-level2').addEventListener('click', () => this.handlers.onNextLevel());
-    this.container.querySelector('#btn-replay-l1').addEventListener('click', () => this.handlers.onReplayLevel(1));
-    this.container.querySelector('#btn-l1-menu').addEventListener('click', () => this.handlers.onMainMenu());
-  }
+  showLevelCompleted(levelNum, summary) {
+    const padded = String(levelNum).padStart(2, '0');
+    const isFinalLevel = levelNum >= TOTAL_LEVELS;
+    const nextBtnId = levelNum === 1 ? 'btn-next-level2' : 'btn-next-level';
 
-  showLevel2Completed(summary) {
     this.container.classList.remove('hidden');
     this.container.innerHTML = `
       <div class="menu-card">
-        <div class="menu-badge">SECTOR 02 CLEARED</div>
-        <h2 class="menu-title">LEVEL 2 COMPLETED</h2>
+        <div class="menu-badge">SECTOR ${padded} CALIBRATED</div>
+        <h2 class="menu-title">LEVEL ${levelNum} COMPLETED</h2>
         <p class="menu-subtitle">
-          All four optical apertures aligned through shifting declination storms!
+          ${
+            isFinalLevel
+              ? 'All six master convergence apertures aligned through the storm meridian!'
+              : `Sector ${padded} harmonized. Sector ${String(levelNum + 1).padStart(2, '0')} is now unlocked!`
+          }
         </p>
         <div class="stats-row">
           <div class="stat-chip"><span>LEVEL SCORE</span><strong>${summary.score}</strong></div>
@@ -73,18 +58,48 @@ export class ScreensUI {
           <div class="stat-chip"><span>TIME</span><strong>${summary.timeSec}s</strong></div>
         </div>
         <div class="menu-actions">
-          <button id="btn-final-victory" class="btn btn-primary" type="button">View Final Victory</button>
-          <button id="btn-replay-l2" class="btn btn-gold" type="button">Replay Level 2</button>
-          <button id="btn-l2-menu" class="btn" type="button">Main Menu</button>
+          ${
+            isFinalLevel
+              ? '<button id="btn-final-victory" class="btn btn-primary" type="button">View Final Victory</button>'
+              : `<button id="${nextBtnId}" class="btn btn-primary" type="button">Proceed to Level ${levelNum + 1}</button>`
+          }
+          <button id="btn-replay-level" class="btn btn-gold" type="button">Replay Level ${levelNum}</button>
+          <button id="btn-completed-select" class="btn" type="button">Level Select</button>
+          <button id="btn-completed-menu" class="btn" type="button">Main Menu</button>
         </div>
       </div>
     `;
-    this.container.querySelector('#btn-final-victory').addEventListener('click', () => this.handlers.onFinalVictory());
-    this.container.querySelector('#btn-replay-l2').addEventListener('click', () => this.handlers.onReplayLevel(2));
-    this.container.querySelector('#btn-l2-menu').addEventListener('click', () => this.handlers.onMainMenu());
+
+    if (isFinalLevel) {
+      this.container.querySelector('#btn-final-victory')?.addEventListener('click', () => {
+        this.handlers.onFinalVictory();
+      });
+    } else {
+      this.container.querySelector(`#${nextBtnId}`)?.addEventListener('click', () => {
+        this.handlers.onNextLevel(levelNum + 1);
+      });
+    }
+    this.container.querySelector('#btn-replay-level')?.addEventListener('click', () => {
+      this.handlers.onReplayLevel(levelNum);
+    });
+    this.container.querySelector('#btn-completed-select')?.addEventListener('click', () => {
+      this.handlers.onLevelSelect();
+    });
+    this.container.querySelector('#btn-completed-menu')?.addEventListener('click', () => {
+      this.handlers.onMainMenu();
+    });
+  }
+
+  showLevel1Completed(summary) {
+    this.showLevelCompleted(1, summary);
+  }
+
+  showLevel2Completed(summary) {
+    this.showLevelCompleted(2, summary);
   }
 
   showGameOver(summary) {
+    const padded = String(summary.level).padStart(2, '0');
     this.container.classList.remove('hidden');
     this.container.innerHTML = `
       <div class="menu-card">
@@ -92,34 +107,43 @@ export class ScreensUI {
         <h2 class="menu-title">EXPEDITION FAILED</h2>
         <p class="menu-subtitle">${summary.reason || 'Declination interference disrupted optical alignment.'}</p>
         <div class="stats-row">
-          <div class="stat-chip"><span>SECTOR</span><strong>0${summary.level}</strong></div>
+          <div class="stat-chip"><span>SECTOR</span><strong>${padded}</strong></div>
           <div class="stat-chip"><span>SCORE</span><strong>${summary.score}</strong></div>
           <div class="stat-chip"><span>ACCURACY</span><strong>${summary.accuracy}%</strong></div>
         </div>
         <div class="menu-actions">
-          <button id="btn-retry-level" class="btn btn-danger" type="button">Retry Sector 0${summary.level}</button>
+          <button id="btn-retry-level" class="btn btn-danger" type="button">Retry Sector ${padded}</button>
+          <button id="btn-go-select" class="btn btn-gold" type="button">Level Select</button>
           <button id="btn-go-menu" class="btn" type="button">Main Menu</button>
         </div>
       </div>
     `;
-    this.container.querySelector('#btn-retry-level').addEventListener('click', () => this.handlers.onReplayLevel(summary.level));
-    this.container.querySelector('#btn-go-menu').addEventListener('click', () => this.handlers.onMainMenu());
+    this.container.querySelector('#btn-retry-level').addEventListener('click', () => {
+      this.handlers.onReplayLevel(summary.level);
+    });
+    this.container.querySelector('#btn-go-select').addEventListener('click', () => {
+      this.handlers.onLevelSelect();
+    });
+    this.container.querySelector('#btn-go-menu').addEventListener('click', () => {
+      this.handlers.onMainMenu();
+    });
   }
 
   showFinalVictory(summary, progress) {
+    const totalScore = progress.totalScore || summary.totalCampaignScore || summary.score;
     this.container.classList.remove('hidden');
     this.container.innerHTML = `
       <div class="menu-card">
-        <div class="menu-badge">G0956 · EXPEDITION MASTERED</div>
+        <div class="menu-badge">G0956 · ALL ${TOTAL_LEVELS} SECTORS MASTERED</div>
         <h2 class="menu-title">FINAL VICTORY</h2>
         <p class="menu-subtitle">
-          Congratulations, Chief Cartographer! Both sectors of the Compass Collimator sea chart
-          are fully calibrated and harmonized.
+          Congratulations, Chief Cartographer! Every sea chart across all 10 sectors of
+          Compass Collimator is calibrated and harmonized.
         </p>
         <div class="stats-row">
-          <div class="stat-chip"><span>CAMPAIGN SCORE</span><strong>${summary.totalCampaignScore || summary.score}</strong></div>
-          <div class="stat-chip"><span>BEST RECORD</span><strong>${progress.bestScore ?? summary.score}</strong></div>
-          <div class="stat-chip"><span>ACCURACY</span><strong>${summary.accuracy}%</strong></div>
+          <div class="stat-chip"><span>CAMPAIGN TOTAL</span><strong>${totalScore}</strong></div>
+          <div class="stat-chip"><span>BEST LEVEL RECORD</span><strong>${progress.bestScore ?? summary.score}</strong></div>
+          <div class="stat-chip"><span>FINAL ACCURACY</span><strong>${summary.accuracy}%</strong></div>
         </div>
         <div class="menu-actions">
           <button id="btn-play-again" class="btn btn-primary" type="button">Play Again from Sector 1</button>
@@ -128,8 +152,14 @@ export class ScreensUI {
         </div>
       </div>
     `;
-    this.container.querySelector('#btn-play-again').addEventListener('click', () => this.handlers.onReplayLevel(1));
-    this.container.querySelector('#btn-victory-select').addEventListener('click', () => this.handlers.onLevelSelect());
-    this.container.querySelector('#btn-victory-menu').addEventListener('click', () => this.handlers.onMainMenu());
+    this.container.querySelector('#btn-play-again').addEventListener('click', () => {
+      this.handlers.onReplayLevel(1);
+    });
+    this.container.querySelector('#btn-victory-select').addEventListener('click', () => {
+      this.handlers.onLevelSelect();
+    });
+    this.container.querySelector('#btn-victory-menu').addEventListener('click', () => {
+      this.handlers.onMainMenu();
+    });
   }
 }

@@ -1,5 +1,7 @@
+import { LEVEL_CATALOG, TOTAL_LEVELS } from '../levels/levelRegistry.js';
+
 /**
- * Main menu, instructions, and level select navigation views.
+ * Main menu, instructions, and 10-sector level select navigation views.
  */
 export class MenuUI {
   constructor(container, handlers) {
@@ -12,16 +14,19 @@ export class MenuUI {
     this.container.innerHTML = '';
   }
 
-  showMainMenu(progress = { bestScore: 0, level2Unlocked: false }) {
+  showMainMenu(progress = { bestScore: 0, unlockedLevel: 1, completedLevels: {}, totalScore: 0 }) {
+    const unlockedLevel = Math.max(1, progress.unlockedLevel || 1);
+    const completedCount = Object.values(progress.completedLevels || {}).filter(Boolean).length;
+
     this.container.classList.remove('hidden');
     this.container.innerHTML = `
       <div class="menu-card">
-        <div class="menu-badge">G0956 · NAUTICAL OPTICS PUZZLE</div>
+        <div class="menu-badge">G0956 · 10-SECTOR NAUTICAL OPTICS PUZZLE</div>
         <h1 class="menu-title">COMPASS COLLIMATOR</h1>
         <p class="menu-subtitle">
-          Operate azimuth-needle collimator rigs across cartographer sea charts.
-          Narrow diverging particle beams into coherent parallel rays, lock target apertures,
-          and manage your dual-battery gauges before shifting declination storms sever the route.
+          Operate azimuth-needle collimator rigs across 10 cartographer sea charts.
+          Narrow particle beams into coherent parallel rays, bounce off brass mirrors,
+          avoid basalt reefs &amp; declination storms, and manage your dual-battery gauges.
         </p>
         <div class="stats-row">
           <div class="stat-chip">
@@ -29,13 +34,22 @@ export class MenuUI {
             <strong>${progress.bestScore ?? 0}</strong>
           </div>
           <div class="stat-chip">
-            <span>SECTOR 2</span>
-            <strong>${progress.level2Unlocked ? 'UNLOCKED' : 'LOCKED'}</strong>
+            <span>UNLOCKED</span>
+            <strong>${unlockedLevel} / ${TOTAL_LEVELS}</strong>
+          </div>
+          <div class="stat-chip">
+            <span>COMPLETED</span>
+            <strong>${completedCount} / ${TOTAL_LEVELS}</strong>
           </div>
         </div>
         <div class="menu-actions">
           <button id="btn-play-l1" class="btn btn-primary" type="button">Launch Level 1</button>
-          <button id="btn-level-select" class="btn btn-gold" type="button">Level Select</button>
+          ${
+            unlockedLevel > 1
+              ? `<button id="btn-continue-sector" class="btn btn-gold" type="button">Continue Sector ${unlockedLevel}</button>`
+              : ''
+          }
+          <button id="btn-level-select" class="btn btn-gold" type="button">Level Select (1–10)</button>
           <button id="btn-instructions" class="btn" type="button">Controls &amp; Manual</button>
         </div>
       </div>
@@ -43,6 +57,9 @@ export class MenuUI {
 
     this.container.querySelector('#btn-play-l1').addEventListener('click', () => {
       this.handlers.onStartLevel(1);
+    });
+    this.container.querySelector('#btn-continue-sector')?.addEventListener('click', () => {
+      this.handlers.onStartLevel(unlockedLevel);
     });
     this.container.querySelector('#btn-level-select').addEventListener('click', () => {
       this.handlers.onOpenLevelSelect();
@@ -55,7 +72,7 @@ export class MenuUI {
   showInstructions() {
     this.container.classList.remove('hidden');
     this.container.innerHTML = `
-      <div class="menu-card">
+      <div class="menu-card menu-card-wide">
         <div class="menu-badge">OPERATIONS MANUAL</div>
         <h2 class="menu-title">CONTROLS &amp; OPTICS GUIDE</h2>
         <div class="info-grid">
@@ -67,9 +84,9 @@ export class MenuUI {
               <li><span class="kbd">W</span> Narrow particle beam</li>
               <li><span class="kbd">S</span> Widen / adjust beam width</li>
               <li><span class="kbd">SHIFT</span> High-speed dash</li>
+              <li><span class="kbd">TAB</span> Switch active compass rig</li>
               <li><span class="kbd">SPACE</span> Pause / Resume</li>
-              <li><span class="kbd">R</span> Instant restart level</li>
-              <li><span class="kbd">ESC</span> Return to main menu</li>
+              <li><span class="kbd">R</span> Instant restart · <span class="kbd">ESC</span> Menu</li>
             </ul>
           </div>
           <div class="info-box">
@@ -78,12 +95,14 @@ export class MenuUI {
               <li><strong>Drag Needle Ring:</strong> Rotate azimuth needle</li>
               <li><strong>Drag Collimator Ring:</strong> Adjust collimator angle</li>
               <li><strong>Click Compass Rig:</strong> Select active node</li>
-              <li><strong>Menu Buttons:</strong> Navigate charts &amp; states</li>
+              <li><strong>Menu Buttons:</strong> Navigate 10 sectors &amp; states</li>
             </ul>
-            <h3 style="margin-top: 10px;">Dual-Battery System</h3>
+            <h3 style="margin-top: 10px;">Sector Mechanics (1–10)</h3>
             <ul>
-              <li><strong>Battery A:</strong> Powers azimuth, collimator &amp; beam focus</li>
-              <li><strong>Battery B:</strong> Powers high-speed dashes (with cooldown)</li>
+              <li><strong>Dual Batteries:</strong> A (Optics) &amp; B (High-speed dash)</li>
+              <li><strong>Basalt Reefs:</strong> Block beams &amp; rigs — dash around</li>
+              <li><strong>Brass Mirrors:</strong> Reflect parallel rays into apertures</li>
+              <li><strong>Capacitor Buoys:</strong> Boost Battery A &amp; B recharge</li>
             </ul>
           </div>
         </div>
@@ -102,38 +121,52 @@ export class MenuUI {
     });
   }
 
-  showLevelSelect(progress = { level1Completed: false, level2Unlocked: false, level1Best: 0, level2Best: 0 }) {
+  showLevelSelect(progress = { unlockedLevel: 1, completedLevels: {}, levelBestScores: {} }) {
+    const unlockedLevel = Math.max(1, progress.unlockedLevel || 1);
+    const completed = progress.completedLevels || {};
+    const bestScores = progress.levelBestScores || {};
+
+    const cardsHtml = LEVEL_CATALOG.map((lvl) => {
+      const isUnlocked = lvl.number <= unlockedLevel;
+      const isCompleted = Boolean(completed[lvl.number]);
+      const best = bestScores[lvl.number] ?? 0;
+      const statusText = isCompleted ? 'COMPLETED' : isUnlocked ? 'UNLOCKED' : 'LOCKED';
+      const cardClass = `level-card${isCompleted ? ' completed' : ''}${!isUnlocked ? ' locked' : ''}`;
+      const btnClass = lvl.number === unlockedLevel ? 'btn btn-primary' : 'btn btn-gold';
+
+      return `
+        <article class="${cardClass}" data-level="${lvl.number}">
+          <div>
+            <div class="level-card-top">
+              <span class="level-meta">SECTOR ${String(lvl.number).padStart(2, '0')} · ${lvl.difficulty}</span>
+              <span class="level-badge-status">${statusText}</span>
+            </div>
+            <h3>${lvl.name}</h3>
+            <div class="level-meta" style="margin: 3px 0 5px;">${lvl.tag}</div>
+            <p>${lvl.summary}</p>
+          </div>
+          <div class="level-card-top" style="margin-top: 6px;">
+            <span class="level-meta">Best: ${best}</span>
+            <button
+              id="btn-select-l${lvl.number}"
+              class="${btnClass}"
+              type="button"
+              ${isUnlocked ? '' : 'disabled'}
+            >
+              ${isUnlocked ? `Deploy #${lvl.number}` : 'Locked'}
+            </button>
+          </div>
+        </article>
+      `;
+    }).join('');
+
     this.container.classList.remove('hidden');
     this.container.innerHTML = `
-      <div class="menu-card">
-        <div class="menu-badge">CARTOGRAPHER CHARTS</div>
+      <div class="menu-card menu-card-wide">
+        <div class="menu-badge">CARTOGRAPHER CHARTS · SECTORS 01–10</div>
         <h2 class="menu-title">SELECT EXPEDITION SECTOR</h2>
-        <div class="level-cards">
-          <article class="level-card">
-            <div>
-              <div class="level-meta">SECTOR 01 · GUIDED TRAINING</div>
-              <h3>Calm Cartographer Sea</h3>
-              <p>
-                Master azimuth needle bearing, collimator alignment, and beam narrowing
-                across tranquil waters to charge 2 target apertures.
-              </p>
-            </div>
-            <div class="level-meta">Best Score: ${progress.level1Best ?? 0}</div>
-            <button id="btn-select-l1" class="btn btn-primary" type="button">Deploy Sector 1</button>
-          </article>
-
-          <article class="level-card">
-            <div>
-              <div class="level-meta">SECTOR 02 · DECLINATION STORMS</div>
-              <h3>Shifting Declination Storms</h3>
-              <p>
-                Coordinate 3 mobile compass-collimator rigs, dash around moving magnetic storms,
-                and align parallel rays into 4 apertures before time expires.
-              </p>
-            </div>
-            <div class="level-meta">Best Score: ${progress.level2Best ?? 0}</div>
-            <button id="btn-select-l2" class="btn btn-gold" type="button">Deploy Sector 2</button>
-          </article>
+        <div class="level-cards level-cards-10">
+          ${cardsHtml}
         </div>
         <div class="menu-actions">
           <button id="btn-ls-back" class="btn" type="button">Back to Main Menu</button>
@@ -141,12 +174,13 @@ export class MenuUI {
       </div>
     `;
 
-    this.container.querySelector('#btn-select-l1').addEventListener('click', () => {
-      this.handlers.onStartLevel(1);
-    });
-    this.container.querySelector('#btn-select-l2').addEventListener('click', () => {
-      this.handlers.onStartLevel(2);
-    });
+    for (const lvl of LEVEL_CATALOG) {
+      const btn = this.container.querySelector(`#btn-select-l${lvl.number}`);
+      if (btn && !btn.disabled) {
+        btn.addEventListener('click', () => this.handlers.onStartLevel(lvl.number));
+      }
+    }
+
     this.container.querySelector('#btn-ls-back').addEventListener('click', () => {
       this.handlers.onBackToMenu();
     });

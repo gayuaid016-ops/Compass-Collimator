@@ -1,9 +1,15 @@
 import { GAME_CONFIG } from '../config.js';
-import { angleToVector, rayCircleIntersection } from '../core/geometry.js';
+import {
+  angleToVector,
+  rayCircleIntersection,
+  raySegmentIntersection,
+  vectorToAngleDeg,
+} from '../core/geometry.js';
 
 /**
  * Computes and renders parallel optical rays emitted by collimated rigs,
- * including storm obstructions and aperture intersections.
+ * including storm obstructions, basalt reef blocks, brass mirror reflections,
+ * and target aperture intersections.
  */
 export class BeamSystem {
   constructor() {
@@ -13,21 +19,24 @@ export class BeamSystem {
   /**
    * Traces optical rays for all rigs in the active level.
    */
-  traceAll(rigs, apertures = [], storms = []) {
-    this.rayOutputs = rigs.map((rig) => this.traceRig(rig, apertures, storms));
+  traceAll(rigs, apertures = [], storms = [], options = {}) {
+    const { reefs = [], reflectors = [], maxBeamWidthDeg = null } = options;
+    this.rayOutputs = rigs.map((rig) =>
+      this.traceRig(rig, apertures, storms, reefs, reflectors, maxBeamWidthDeg)
+    );
     return this.rayOutputs;
   }
 
-  traceRig(rig, apertures, storms) {
+  traceRig(rig, apertures, storms, reefs = [], reflectors = [], maxBeamWidthDeg = null) {
     const collimation = rig.collimator.evaluateCoupling(
       rig.compass.angleDeg,
-      rig.particleBeam.widthDeg
+      rig.particleBeam.widthDeg,
+      maxBeamWidthDeg
     );
 
     const lensPos = rig.collimator.getLensWorldPosition(rig.compass.x, rig.compass.y);
 
     if (!collimation.isCollimated) {
-      // Uncollimated diverging rays (cannot lock apertures cleanly)
       const baseAngle = collimation.angleAligned
         ? rig.collimator.angleDeg
         : rig.compass.angleDeg;
@@ -40,7 +49,9 @@ export class BeamSystem {
           baseAngle + off,
           240,
           apertures,
-          storms
+          storms,
+          reefs,
+          []
         )
       );
 
@@ -55,50 +66,100 @@ export class BeamSystem {
       };
     }
 
-    // Coherent parallel ray bundle: 3 strictly parallel rays sharing identical direction
+    // Coherent parallel ray bundle: 3 strictly parallel rays with reflection support
     const rayAngleDeg = rig.collimator.angleDeg;
     const dir = angleToVector(rayAngleDeg);
     const perpX = -dir.y;
     const perpY = dir.x;
     const lateralOffsets = [-6.5, 0, 6.5];
 
-    const rays = lateralOffsets.map((offset) =>
-      this.castSingleRay(
-        lensPos.x + perpX * offset,
-        lensPos.y + perpY * offset,
-        rayAngleDeg,
-        GAME_CONFIG.beam.maxRayLength,
-        apertures,
-        storms
-      )
-    );
+    const rays = [];
+    let centerFinalHit = null;
+    let centerFinalAngle = rayAngleDeg;
+    let blockedByStorm = false;
 
-    const centerRay = rays[1];
+    lateralOffsets.forEach((offset, laneIdx) => {
+      let ox = lensPos.x + perpX * offset;
+      let oy = lensPos.y + perpY * offset;
+      let currentAngle = rayAngleDeg;
+      let remainingDist = GAME_CONFIG.beam.maxRayLength;
+      let lastReflectorId = null;
+
+      for (let bounce = 0; bounce < 4; bounce++) {
+        const seg = this.castSingleRay(
+          ox,
+          oy,
+          currentAngle,
+          remainingDist,
+          apertures,
+          storms,
+          reefs,
+          reflectors,
+          lastReflectorId
+        );
+        seg.laneIdx = laneIdx;
+        rays.push(seg);
+
+        if (seg.hitStorm) blockedByStorm = true;
+
+        if (laneIdx === 1) {
+          centerFinalAngle = seg.angleDeg;
+          centerFinalHit = seg.hitAperture;
+        }
+
+        if (seg.hitReflector && remainingDist - seg.length > 10) {
+          seg.hitReflector.hitFlash = 0.14;
+          const d = angleToVector(currentAngle);
+          const ep = seg.hitReflector.getEndpoints();
+          const dot = d.x * ep.nx + d.y * ep.ny;
+          const rx = d.x - 2 * dot * ep.nx;
+          const ry = d.y - 2 * dot * ep.ny;
+          currentAngle = vectorToAngleDeg(rx, ry);
+          ox = seg.ex + rx * 1.5;
+          oy = seg.ey + ry * 1.5;
+          remainingDist -= seg.length;
+          lastReflectorId = seg.hitReflector.id;
+        } else {
+          break;
+        }
+      }
+    });
+
     return {
       rigId: rig.id,
       isCollimated: true,
       collimation,
-      rayAngleDeg,
+      rayAngleDeg: centerFinalAngle,
       rays,
-      hitAperture: centerRay.hitAperture,
-      blockedByStorm: centerRay.hitStorm !== null,
+      hitAperture: centerFinalHit,
+      blockedByStorm,
     };
   }
 
-  castSingleRay(ox, oy, angleDeg, maxDist, apertures, storms) {
+  castSingleRay(
+    ox,
+    oy,
+    angleDeg,
+    maxDist,
+    apertures,
+    storms,
+    reefs = [],
+    reflectors = [],
+    ignoreReflectorId = null
+  ) {
     const dir = angleToVector(angleDeg);
     let bestT = maxDist;
     let hitAperture = null;
     let hitStorm = null;
+    let hitReef = null;
+    let hitReflector = null;
 
-    // Check chart boundary intersection so rays stay framed neatly inside the chart
     const b = GAME_CONFIG.chartBounds;
     if (dir.x > 0.0001) bestT = Math.min(bestT, (b.right - ox) / dir.x);
     else if (dir.x < -0.0001) bestT = Math.min(bestT, (b.left - ox) / dir.x);
     if (dir.y > 0.0001) bestT = Math.min(bestT, (b.bottom - oy) / dir.y);
     else if (dir.y < -0.0001) bestT = Math.min(bestT, (b.top - oy) / dir.y);
 
-    // Check storm obstructions
     for (const storm of storms) {
       if (!storm.active) continue;
       const hit = rayCircleIntersection(ox, oy, dir.x, dir.y, storm.x, storm.y, storm.radius * 0.88);
@@ -106,15 +167,42 @@ export class BeamSystem {
         bestT = hit.t;
         hitStorm = storm;
         hitAperture = null;
+        hitReef = null;
+        hitReflector = null;
       }
     }
 
-    // Check target apertures
+    for (const reef of reefs) {
+      const hit = rayCircleIntersection(ox, oy, dir.x, dir.y, reef.x, reef.y, reef.radius * 0.92);
+      if (hit && hit.t < bestT) {
+        bestT = hit.t;
+        hitReef = reef;
+        hitStorm = null;
+        hitAperture = null;
+        hitReflector = null;
+      }
+    }
+
+    for (const reflector of reflectors) {
+      if (reflector.id === ignoreReflectorId) continue;
+      const ep = reflector.getEndpoints();
+      const hit = raySegmentIntersection(ox, oy, dir.x, dir.y, ep.x1, ep.y1, ep.x2, ep.y2);
+      if (hit && hit.t < bestT) {
+        bestT = hit.t;
+        hitReflector = reflector;
+        hitReef = null;
+        hitStorm = null;
+        hitAperture = null;
+      }
+    }
+
     for (const aperture of apertures) {
       const hit = rayCircleIntersection(ox, oy, dir.x, dir.y, aperture.x, aperture.y, aperture.radius);
       if (hit && hit.t < bestT) {
         bestT = hit.t;
         hitAperture = aperture;
+        hitReflector = null;
+        hitReef = null;
         hitStorm = null;
       }
     }
@@ -129,6 +217,8 @@ export class BeamSystem {
       length: bestT,
       hitAperture,
       hitStorm,
+      hitReef,
+      hitReflector,
     };
   }
 
@@ -146,9 +236,8 @@ export class BeamSystem {
 
         for (let i = 0; i < rays.length; i++) {
           const ray = rays[i];
-          const isCenter = i === 1;
+          const isCenter = ray.laneIdx !== undefined ? ray.laneIdx === 1 : i === 1;
 
-          // Outer cyan glow
           ctx.strokeStyle = isCenter ? 'rgba(56, 243, 255, 0.92)' : 'rgba(29, 211, 176, 0.65)';
           ctx.lineWidth = isCenter ? 3.2 : 1.6;
           ctx.beginPath();
@@ -156,7 +245,6 @@ export class BeamSystem {
           ctx.lineTo(ray.ex, ray.ey);
           ctx.stroke();
 
-          // White coherent core on center ray
           if (isCenter) {
             ctx.strokeStyle = 'rgba(242, 251, 255, 0.95)';
             ctx.lineWidth = 1.25;
@@ -165,7 +253,6 @@ export class BeamSystem {
             ctx.lineTo(ray.ex, ray.ey);
             ctx.stroke();
 
-            // Traveling energy pulses along parallel ray
             const pulseSpacing = 54;
             const travel = (time * 240) % pulseSpacing;
             ctx.fillStyle = colors.whiteGlow;
@@ -178,16 +265,20 @@ export class BeamSystem {
             }
           }
 
-          // Impact flare at storm or aperture
-          if (ray.hitStorm || ray.hitAperture) {
-            ctx.fillStyle = ray.hitStorm ? colors.warning : colors.cyan;
+          if (ray.hitStorm || ray.hitAperture || ray.hitReef || ray.hitReflector) {
+            ctx.fillStyle = ray.hitStorm
+              ? colors.warning
+              : ray.hitReef
+                ? colors.gold
+                : ray.hitReflector
+                  ? colors.whiteGlow
+                  : colors.cyan;
             ctx.beginPath();
-            ctx.arc(ray.ex, ray.ey, ray.hitStorm ? 4.5 : 4, 0, Math.PI * 2);
+            ctx.arc(ray.ex, ray.ey, ray.hitStorm ? 4.5 : 3.8, 0, Math.PI * 2);
             ctx.fill();
           }
         }
       } else {
-        // Uncollimated diverging fan rays
         for (let i = 0; i < rays.length; i++) {
           const ray = rays[i];
           ctx.strokeStyle = 'rgba(232, 185, 76, 0.28)';

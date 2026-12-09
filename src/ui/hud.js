@@ -119,7 +119,8 @@ export class HudUI {
         this.rayStatusEl.textContent = 'PARALLEL LOCK';
         this.rayStatusEl.classList.add('collimated');
       } else if (!coll.widthNarrowed) {
-        this.rayStatusEl.textContent = 'NARROW [W]';
+        const limit = coll.maxWidthRequired ?? 14;
+        this.rayStatusEl.textContent = `NARROW ≤${limit}° [W]`;
         this.rayStatusEl.classList.remove('collimated');
       } else {
         this.rayStatusEl.textContent = 'ALIGN [←/→]';

@@ -81,3 +81,29 @@ export function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
   const t = clamp(((px - x1) * vx + (py - y1) * vy) / lenSq, 0, 1);
   return distance(px, py, x1 + t * vx, y1 + t * vy);
 }
+
+/**
+ * Computes intersection between ray (ox, oy) + t*(dx, dy) (t > 0.001)
+ * and line segment (x1, y1)-(x2, y2).
+ */
+export function raySegmentIntersection(ox, oy, dx, dy, x1, y1, x2, y2) {
+  const sx = x2 - x1;
+  const sy = y2 - y1;
+  const denom = dx * sy - dy * sx;
+  if (Math.abs(denom) < 1e-7) return null;
+
+  const qpx = x1 - ox;
+  const qpy = y1 - oy;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * dy - qpy * dx) / denom;
+
+  if (t > 0.5 && u >= 0 && u <= 1) {
+    return {
+      t,
+      u,
+      x: ox + dx * t,
+      y: oy + dy * t,
+    };
+  }
+  return null;
+}
